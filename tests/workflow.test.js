@@ -268,6 +268,32 @@ test('Registration, independent service review and no public identity leak', asy
   assert.equal((await other.call('professionals/' + proId + '/self', 'PATCH', {})).status, 403);
 });
 /**
+ * Comprueba que reservar exige el correo verificado almacenado en el servidor, sin crear
+ * reservas ni avisos al rechazar. Verifica el enlace del registro y conserva la misma sesión.
+ */
+test('Organization must verify its email before booking, even when the request claims verification', async () => {
+  const payload = { serviceId: service.id, date: futureDate(), time: '10:00', verified: true };
+  const before = await db.prepare('SELECT (SELECT COUNT(*) FROM bookings) bookings, (SELECT COUNT(*) FROM outbox) emails').get();
+  assert.equal((await client(base).call('bookings', 'POST', payload)).status, 401);
+  assert.equal((await pro.call('bookings', 'POST', payload)).status, 403);
+  const denied = await org.call('bookings', 'POST', payload);
+  assert.equal(denied.status, 403);
+  assert.match(denied.data.error, /Verifica el correo/);
+  assert.deepEqual(await db.prepare('SELECT (SELECT COUNT(*) FROM bookings) bookings, (SELECT COUNT(*) FROM outbox) emails').get(), before);
+  const user = await success(org.call('auth/me'));
+  assert.equal(user.verified, false);
+  const expired = await S.issueToken('verify', user.id, -1);
+  assert.equal((await org.call('auth/verify', 'POST', { token: expired })).status, 400);
+  assert.equal((await org.call('bookings', 'POST', payload)).status, 403);
+  const mail = await db.prepare("SELECT body FROM outbox WHERE recipient='org@test.cl' AND subject='Confirma tu correo en Skilly' ORDER BY id DESC").get();
+  const token = mail.body.match(/#verify=([a-f0-9]{64})/)[1];
+  const cookie = org.cookie;
+  await success(client(base).call('auth/verify', 'POST', { token }));
+  assert.equal(org.cookie, cookie);
+  assert.equal((await success(org.call('auth/me'))).verified, true);
+  assert.equal((await org.call('auth/verify', 'POST', { token })).status, 400);
+});
+/**
  * Verifica precio autoritativo, solapamiento entre servicios, revisión nueva al editar y rechazo
  * de aprobación obsoleta. Comprueba que comisión y monto de reservas anteriores no cambien.
  */

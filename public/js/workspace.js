@@ -492,15 +492,28 @@ nextAvailableDays=(prof,count=12)=>{
 };
 /**
  * Selecciona el servicio: visitantes e invitados usan el formulario gestionado por Skilly y
- * organizaciones usan el modal de solicitud. Evita iniciar contratación desde el espacio
+ * organizaciones con correo verificado usan el modal de solicitud. Consulta la sesión actual
+ * para reconocer verificaciones realizadas en otra pestaña. Evita iniciar contratación desde el espacio
  * profesional o administrativo.
  *
  * @param {string} id - ID del servicio publicado, aunque el contexto heredado use professionalId.
- * @returns {void} Abre solicitud invitada o de organización según la sesión.
+ * @returns {Promise<void>} Abre la solicitud o informa que debe verificarse el correo; perform muestra errores.
  * @example
  * startBooking(serviceId);
  */
-startBooking=id=>{if(SESSION?.role==='profesional'||ADMIN_APP)return;if(!SESSION||SESSION.role==='invitado'){renderGuestForm(id);openM('guestBooking');return;}bookingCtx={professionalId:id,date:null,time:null};renderBookingModal(SERVICES.find(/* Busca el primer elemento según la condición s.id===id. Se evalúan los datos ya cargados. */ s=>s.id===id));openM('booking');};
+startBooking=id=>perform(async()=>{
+  if(SESSION?.role==='profesional'||ADMIN_APP)return;
+  if(!SESSION||SESSION.role==='invitado'){renderGuestForm(id);openM('guestBooking');return;}
+  SESSION=await Api.list('auth/me');renderSession();
+  if(SESSION?.role!=='organizacion')return toast('Inicia sesión con tu cuenta de organización para reservar.');
+  if(!SESSION.verified){
+    modal('Verifica el correo de tu organización',`<p>Antes de reservar, abre el enlace de verificación que enviamos a <strong>${esc(SESSION.email)}</strong>.</p><p class="hint">Revisa tu bandeja de entrada y la carpeta de spam. Después de verificar el correo, vuelve aquí para continuar.</p>${action('Ya verifiqué mi correo',`startBooking('${id}')`,'primary')}`);
+    return;
+  }
+  closeM('workspaceModal');
+  bookingCtx={professionalId:id,date:null,time:null};
+  renderBookingModal(SERVICES.find(s=>s.id===id));openM('booking');
+});
 const oldBookingModal=renderBookingModal;
 /**
  * Reutiliza el modal base de app.js y cambia sus textos para identificar el servicio y solicitar

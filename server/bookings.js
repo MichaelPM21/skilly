@@ -220,12 +220,13 @@ function bookingsRoutes(app) {
     res.json(await Promise.all((await listBookings(req)).map(/* Obtiene y transforma cada registro de forma asíncrona; el llamador reúne los resultados con Promise.all. */ async b => await bookingView(req, b))));
   }));
   /**
-   * POST /api/bookings. Exige organización y crea la solicitud dentro de una transacción para
+   * POST /api/bookings. Exige organización con correo verificado y crea la solicitud dentro de una transacción para
    * proteger disponibilidad. Notifica al profesional después de guardar y responde la reserva sin
    * identidad previa al pago.
    */
   app.post('/api/bookings', wrap(async (req, res) => {
     S.requireRole(req, 'organizacion');
+    if (!req.user.verified) S.fail(403, 'Verifica el correo de tu organización antes de reservar. Revisa el enlace que enviamos a tu correo.');
     const b = await db.transaction(/* Agrupa las comprobaciones y escrituras de esta operación en una transacción: confirma al terminar o revierte ante un error. Las llamadas anidadas usan un SAVEPOINT. */ async () => await createBooking(req, false)).immediate();
     await notify.send(b.professional_email, 'Nueva solicitud de servicio', `${b.service}: ${b.date} ${b.time}. Revisa tu panel para aceptar o rechazar.`);
     res.status(201).json(await bookingView(req, b));
